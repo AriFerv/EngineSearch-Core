@@ -31,3 +31,11 @@ conforme a las reglas de integridad del curso.
 | 2026-11-30 | prueba | mediciones/benchmark.py | Ejecuté en mi computadora el benchmark (familias A y B, D = 500, 2000 y 5000, 7 repeticiones, semilla 2026) y guardé mediciones/resultados_E2.csv. |
 | 2026-11-30 | revisión | evidencias/E2_Evidencias_arifernandez.pdf | Se realizó el PDF con base en el código del repositorio y en mi archivo resultados_E2.csv. |
 | 2026-11-30 | implementación | README.md | Se actualizó el README con los comandos, la estructura y el alcance de E2. |
+| 2026-11-30 | implementación | src/levenshtein.py, src/motor.py, src/main.py | Claude (asistente de IA) escribió la distancia de Levenshtein por programación dinámica, adaptando mi actividad S29, además de `sugerir`, `busqueda_con_sugerencia` y el comando `sugerir` de la consola. Yo apliqué los archivos y los publiqué en tres commits. |
+| 2026-11-30 | prueba | pruebas/test_e3.py (T12, T13, T20) | Corrí la suite completa con Levenshtein y las sugerencias: 148 pruebas OK. |
+| 2026-11-30 | implementación | mediciones/benchmark_e3.py, pruebas/test_e3.py (T22) | Claude (asistente de IA) escribió el benchmark de E3 (sugerencias con y sin poda, colisiones desfavorables, ranking contra Fmax y V, frecuencias desiguales y perfiles de Q) y la prueba T22. Yo apliqué los archivos y los publiqué en dos commits. |
+| 2026-11-30 | prueba | pruebas/ | Corrí la suite completa: 169 pruebas OK. |
+| 2026-11-30 | prueba | mediciones/benchmark_e3.py | Ejecuté en mi computadora el benchmark de E3 (familias A y B, D = 500, 2000 y 5000, 7 repeticiones, semilla 2026) y guardé mediciones/resultados_E3.csv (242 filas). |
+| 2026-11-30 | implementación | pruebas/matriz_pruebas.py | Claude (asistente de IA) escribió la matriz de pruebas T01-T22. Yo apliqué el archivo, lo corrí (22 de 22 casos OK) y publiqué en dos commits la matriz y evidencias/matriz_T01_T22.csv. |
+| 2026-11-30 | revisión | informe_final.pdf | Se realizó el informe final de 10 secciones con base en el código del repositorio, mis archivos resultados_E2.csv y resultados_E3.csv y la matriz de pruebas. |
+| 2026-11-30 | implementación | README.md | Se actualizó el README con los comandos, la estructura y el alcance de E3. |
