@@ -400,8 +400,7 @@ class T16ConsultaInvalida(BaseConCSV):
                          [("palabras", 4), ("busca", 3)])
         with self.assertRaises(ValueError):
             adaptador.ranking(0)
-        with self.assertRaises(NotImplementedError):
-            adaptador.sugerir("pythom")
+        self.assertEqual(adaptador.sugerir("pythom"), [("python", 1)])
 
     def test_lineal_independiente_del_indice(self):
         docs = cargar_documentos(REFERENCIA)
