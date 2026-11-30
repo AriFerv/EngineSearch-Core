@@ -152,6 +152,20 @@ class ArbolAVL:
         """Posteo de la clave o lista vacía (RT07)."""
         return self.buscar_con_traza(clave)[0]
 
+    def localizar(self, clave):
+        """Posteo almacenado SIN copiarlo, o None si la clave no está.
+
+        Solo para medir (E2): separa el costo de localizar la clave,
+        O(log V), del costo Θ(r) de copiar sus r identificadores. El
+        resultado es la lista interna del árbol: no se debe modificar.
+        """
+        nodo = self._raiz
+        while nodo is not None:
+            if clave == nodo.clave:
+                return nodo.posteo
+            nodo = nodo.izq if clave < nodo.clave else nodo.der
+        return None
+
     # RT08 -----------------------------------------------------------
     def verificar(self):
         """True si se cumplen orden BST, alturas reales y balance (RT08)."""

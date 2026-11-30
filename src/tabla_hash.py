@@ -111,6 +111,18 @@ class TablaHash:
                 return list(entrada[1])
         return []
 
+    def hash_localizar(self, clave):
+        """Posteo almacenado SIN copiarlo, o None si la clave no está.
+
+        Solo para medir (E2): separa el costo de localizar la clave,
+        O(1 + α) esperado, del costo Θ(r) de copiar sus r identificadores.
+        El resultado es la lista interna de la tabla: no se debe modificar.
+        """
+        for entrada in self._cubos[fnv1a(clave) % self._m]:
+            if entrada[0] == clave:
+                return entrada[1]
+        return None
+
     # RT12 -----------------------------------------------------------
     def hash_diagnostico(self):
         """M, V, alfa, cubos ocupados, cadena máxima y colisiones.
