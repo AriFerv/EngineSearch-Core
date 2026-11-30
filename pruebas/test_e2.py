@@ -20,7 +20,13 @@ for ruta in (str(RAIZ), str(PRUEBAS)):
         sys.path.insert(0, ruta)
 
 import interfaz_evaluacion as adaptador  # noqa: E402
-from src.motor import MotorBusqueda  # noqa: E402
+from src.bloom import (  # noqa: E402
+    FiltroBloom, bloom_construir, bloom_parametros, generar_ausentes,
+)
+from src.motor import (  # noqa: E402
+    ETAPA_DESCARTE_BLOOM, ETAPA_ENCONTRADO_HASH, ETAPA_FALSO_POSITIVO,
+    MotorBusqueda,
+)
 from src.tabla_hash import TablaHash, fnv1a  # noqa: E402
 
 REFERENCIA = RAIZ / "datos" / "documentos_referencia.csv"
@@ -246,6 +252,205 @@ class RT11HashIgualAAVL(unittest.TestCase):
                          adaptador.buscar("busca", "avl"))
         self.assertEqual(adaptador.buscar("busca", "hash"),
                          ["D01", "D02", "D03"])
+
+
+class T10BloomPositivosReales(unittest.TestCase):
+    """T10 (RT14, RT15, RT16): todo término insertado responde True."""
+
+    def test_vocabulario_sintetico_sin_falsos_negativos(self):
+        vocabulario = generar_ausentes(set(), 10000, semilla=1)
+        filtro = bloom_construir(vocabulario)
+        self.assertEqual(filtro.parametros()["n"], 10000)
+        for termino in vocabulario:
+            self.assertTrue(filtro.bloom_podria_estar(termino))
+
+    def test_vocabulario_de_los_dos_corpus(self):
+        for ruta in (REFERENCIA, EXTRA):
+            motor = MotorBusqueda()
+            motor.reiniciar_corpus(ruta)
+            for termino in motor.indice:
+                with self.subTest(termino=termino):
+                    self.assertTrue(motor.bloom.bloom_podria_estar(termino))
+
+    def test_acentos_digitos_y_agregados_despues(self):
+        filtro = bloom_construir(["canción", "búsqueda"])
+        for termino in ("canción", "búsqueda"):
+            self.assertTrue(filtro.bloom_podria_estar(termino))
+        for termino in ("algoritmo2", "ñandú", "x"):
+            filtro.bloom_agregar(termino)
+            self.assertTrue(filtro.bloom_podria_estar(termino))
+        self.assertEqual(filtro.parametros()["insertados"], 5)
+
+    def test_filtro_vacio_dice_siempre_ausente(self):
+        filtro = FiltroBloom(100)
+        for i in range(200):
+            self.assertFalse(filtro.bloom_podria_estar(f"clave{i}"))
+        self.assertEqual(filtro.parametros()["bits_en_uno"], 0)
+
+    def test_no_hay_eliminacion(self):
+        for nombre in ("bloom_eliminar", "eliminar", "remove", "delete",
+                       "bloom_quitar"):
+            self.assertFalse(hasattr(FiltroBloom, nombre), nombre)
+
+    def test_entradas_invalidas(self):
+        filtro = FiltroBloom(10)
+        for malo in (5, None, b"x", ["a"]):
+            with self.assertRaises(ValueError):
+                filtro.bloom_agregar(malo)
+            with self.assertRaises(ValueError):
+                filtro.bloom_podria_estar(malo)
+        with self.assertRaises(ValueError):
+            bloom_construir([])
+
+    def test_ocupacion_cercana_a_la_esperada(self):
+        filtro = bloom_construir(generar_ausentes(set(), 10000, semilla=1))
+        ocupacion = filtro.parametros()["ocupacion"]
+        self.assertGreater(ocupacion, 0.45)
+        self.assertLess(ocupacion, 0.58)
+
+
+class T18ParametrosYTasaBloom(unittest.TestCase):
+    """T18 (RT14, RT17): n, m, k y tasa empírica con semilla y muestra."""
+
+    def test_parametros_conocidos_del_curso(self):
+        m, k, teorica = bloom_parametros(50000, 0.01)        # S26
+        self.assertEqual((m, k), (479253, 7))
+        self.assertAlmostEqual(teorica, 0.010039, places=6)
+        self.assertEqual(bloom_parametros(1000, 0.01)[:2], (9586, 7))   # S20
+        self.assertEqual(bloom_parametros(10000, 0.01)[:2], (95851, 7))  # S22
+        self.assertEqual(bloom_parametros(100, 1e-5)[:2], (2397, 17))   # S25
+
+    def test_parametros_invalidos(self):
+        for n in (0, -1, 2.5, True, "10"):
+            with self.assertRaises(ValueError):
+                bloom_parametros(n)
+        for p in (0, 1, -0.1, 1.5, True, "0.01", None):
+            with self.assertRaises(ValueError):
+                bloom_parametros(10, p)
+
+    def test_reporte_con_semilla_y_muestra_identificadas(self):
+        vocabulario = generar_ausentes(set(), 10000, semilla=1)
+        filtro = bloom_construir(vocabulario)
+        ausentes = generar_ausentes(vocabulario, 20000, semilla=2)
+        self.assertFalse(set(ausentes) & set(vocabulario))
+        reporte = filtro.bloom_evaluar(ausentes, set(vocabulario), semilla=2)
+        self.assertEqual((reporte["n"], reporte["m"], reporte["k"]),
+                         (10000, 95851, 7))
+        self.assertEqual(reporte["consultas"], 20000)
+        self.assertEqual(reporte["semilla"], 2)
+        self.assertEqual(len(reporte["muestra_id"]), 12)
+        self.assertAlmostEqual(reporte["tasa_teorica"], 0.010039, places=5)
+        self.assertEqual(reporte["tasa_empirica"],
+                         reporte["falsos_positivos"] / 20000)
+        # Ronda 0.01: la muestra finita da ruido de alrededor de +-0.001.
+        self.assertGreater(reporte["tasa_empirica"], 0.006)
+        self.assertLess(reporte["tasa_empirica"], 0.015)
+
+    def test_misma_semilla_misma_muestra(self):
+        voc = ["algoritmo", "python"]
+        a = generar_ausentes(voc, 500, semilla=9)
+        self.assertEqual(a, generar_ausentes(voc, 500, semilla=9))
+        self.assertNotEqual(a, generar_ausentes(voc, 500, semilla=10))
+        filtro = bloom_construir(voc)
+        r1 = filtro.bloom_evaluar(a, voc, semilla=9)
+        r2 = filtro.bloom_evaluar(a, voc, semilla=9)
+        self.assertEqual(r1, r2)
+        r3 = filtro.bloom_evaluar(
+            generar_ausentes(voc, 500, semilla=10), voc, semilla=10)
+        self.assertNotEqual(r1["muestra_id"], r3["muestra_id"])
+
+    def test_rechaza_muestra_con_terminos_presentes(self):
+        filtro = bloom_construir(["python", "hash"])
+        with self.assertRaises(ValueError):
+            filtro.bloom_evaluar(["zzzz", "python"], {"python", "hash"})
+        with self.assertRaises(ValueError):
+            filtro.bloom_evaluar([])
+
+    def test_reporte_del_corpus_de_referencia(self):
+        motor = MotorBusqueda()
+        motor.reiniciar_corpus(REFERENCIA)
+        vocabulario = motor.vocabulario()
+        ausentes = generar_ausentes(vocabulario, 20000, semilla=2026)
+        reporte = motor.bloom.bloom_evaluar(ausentes, motor.indice, 2026)
+        self.assertEqual(reporte["n"], len(vocabulario))
+        m, k, _ = bloom_parametros(len(vocabulario), 0.01)
+        self.assertEqual((reporte["m"], reporte["k"]), (m, k))
+        self.assertGreater(reporte["tasa_empirica"], 0.0005)
+        self.assertLess(reporte["tasa_empirica"], 0.03)
+
+
+class T21BloomIntegradoConHash(unittest.TestCase):
+    """T21 (RT16): bloom_hash coincide con la tabla hash exacta."""
+
+    def comparar(self, motor, consultas):
+        for termino in consultas:
+            esperado = motor.buscar(termino, "hash")
+            self.assertEqual(motor.buscar(termino, "bloom_hash"), esperado)
+            self.assertEqual(motor.buscar(termino, "avl"), esperado)
+
+    def test_presentes_y_ausentes_en_los_dos_corpus(self):
+        for ruta in (REFERENCIA, EXTRA):
+            motor = MotorBusqueda()
+            motor.reiniciar_corpus(ruta)
+            vocabulario = motor.vocabulario()
+            ausentes = generar_ausentes(vocabulario, 2000, semilla=3)
+            self.comparar(motor, vocabulario + ausentes)
+
+    def test_etapas_de_la_consulta(self):
+        motor = MotorBusqueda()
+        motor.reiniciar_corpus(REFERENCIA)
+        ids, etapa = motor.buscar_bloom_hash_con_traza("python")
+        self.assertEqual((ids, etapa), (["D01"], ETAPA_ENCONTRADO_HASH))
+        etapas = set()
+        for ausente in generar_ausentes(motor.vocabulario(), 20000, 5):
+            ids, etapa = motor.buscar_bloom_hash_con_traza(ausente)
+            self.assertEqual(ids, [])
+            etapas.add(etapa)
+        self.assertEqual(etapas,
+                         {ETAPA_DESCARTE_BLOOM, ETAPA_FALSO_POSITIVO})
+
+    def test_con_un_bloom_muy_malo_el_resultado_sigue_exacto(self):
+        motor = MotorBusqueda(p0_bloom=0.9)       # casi todo da "quizá"
+        motor.reiniciar_corpus(REFERENCIA)
+        vocabulario = motor.vocabulario()
+        ausentes = generar_ausentes(vocabulario, 1000, semilla=4)
+        falsos = sum(1 for a in ausentes
+                     if motor.bloom.bloom_podria_estar(a))
+        self.assertGreater(falsos, 200)           # muchos falsos positivos
+        self.comparar(motor, vocabulario + ausentes)
+        for ausente in ausentes:
+            self.assertEqual(motor.buscar(ausente, "bloom_hash"), [])
+
+    def test_consulta_invalida_y_adaptador(self):
+        motor = MotorBusqueda()
+        motor.reiniciar_corpus(REFERENCIA)
+        for consulta in ("", "dos palabras", "!!!", None, 7):
+            with self.assertRaises(ValueError):
+                motor.buscar(consulta, "bloom_hash")
+        self.assertEqual(motor.buscar("PYTHON", "bloom_hash"), ["D01"])
+        adaptador.cargar(REFERENCIA)
+        self.assertEqual(adaptador.buscar("busca", "bloom_hash"),
+                         ["D01", "D02", "D03"])
+        self.assertEqual(adaptador.buscar("inexistente", "bloom_hash"), [])
+
+    def test_p0_invalida(self):
+        for p0 in (0, 1, -1, 2, "0.01", None):
+            with self.assertRaises(ValueError):
+                MotorBusqueda(p0_bloom=p0)
+
+    def test_reinicio_reconstruye_el_bloom(self):
+        motor = MotorBusqueda()
+        motor.reiniciar_corpus(REFERENCIA)
+        n_ref = motor.bloom.parametros()["n"]
+        motor.reiniciar_corpus(EXTRA)
+        self.assertEqual(motor.bloom.parametros()["n"],
+                         len(motor.vocabulario()))
+        self.assertNotEqual(n_ref, motor.bloom.parametros()["n"])
+        invalido = RAIZ / "datos" / "invalidos" / "ids_duplicados.csv"
+        n_antes = motor.bloom.parametros()["n"]
+        with self.assertRaises(ValueError):
+            motor.reiniciar_corpus(invalido)
+        self.assertEqual(motor.bloom.parametros()["n"], n_antes)
 
 
 if __name__ == "__main__":

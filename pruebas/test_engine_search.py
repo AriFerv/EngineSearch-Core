@@ -47,11 +47,12 @@ class BaseConCSV(unittest.TestCase):
         return ruta
 
     def assert_modos(self, termino, esperado, motor=None):
-        """Lineal, AVL y hash deben dar exactamente la lista esperada."""
+        """Los 4 modos deben dar exactamente la lista esperada."""
         motor = motor or self.motor
         self.assertEqual(motor.buscar(termino, "lineal"), esperado)
         self.assertEqual(motor.buscar(termino, "avl"), esperado)
         self.assertEqual(motor.buscar(termino, "hash"), esperado)
+        self.assertEqual(motor.buscar(termino, "bloom_hash"), esperado)
 
 
 class T01CorpusReferencia(BaseConCSV):
@@ -78,7 +79,7 @@ class T01CorpusReferencia(BaseConCSV):
 
 
 class T02ConsultaBusca(BaseConCSV):
-    """T02 (RT03, RT04, RT07): busca -> [D01, D02, D03] en los 3 métodos."""
+    """T02 (RT03, RT04, RT07): busca -> [D01, D02, D03] en los 4 modos."""
 
     def test_busca(self):
         self.assert_modos("busca", ["D01", "D02", "D03"])
@@ -117,7 +118,7 @@ class T04ConsultaPython(BaseConCSV):
 
 
 class T05Inexistente(BaseConCSV):
-    """T05 (RT04, RT07): palabra ausente -> [] (sin Bloom todavía)."""
+    """T05 (RT04, RT07, RT16): palabra ausente -> [] en los 4 modos."""
 
     def test_ausente_es_lista_vacia(self):
         for termino in ("inexistente", "zzz", "pythom"):
@@ -394,8 +395,7 @@ class T16ConsultaInvalida(BaseConCSV):
             adaptador.buscar("", "avl")
         with self.assertRaises(ValueError):
             adaptador.buscar("python", "inexistente")
-        with self.assertRaises(NotImplementedError):
-            adaptador.buscar("python", "bloom_hash")
+        self.assertEqual(adaptador.buscar("python", "bloom_hash"), ["D01"])
         with self.assertRaises(NotImplementedError):
             adaptador.ranking(3)
         with self.assertRaises(NotImplementedError):
