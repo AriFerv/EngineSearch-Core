@@ -47,10 +47,11 @@ class BaseConCSV(unittest.TestCase):
         return ruta
 
     def assert_modos(self, termino, esperado, motor=None):
-        """Lineal y AVL deben dar exactamente la lista esperada."""
+        """Lineal, AVL y hash deben dar exactamente la lista esperada."""
         motor = motor or self.motor
         self.assertEqual(motor.buscar(termino, "lineal"), esperado)
         self.assertEqual(motor.buscar(termino, "avl"), esperado)
+        self.assertEqual(motor.buscar(termino, "hash"), esperado)
 
 
 class T01CorpusReferencia(BaseConCSV):
@@ -77,7 +78,7 @@ class T01CorpusReferencia(BaseConCSV):
 
 
 class T02ConsultaBusca(BaseConCSV):
-    """T02 (RT03, RT04, RT07): busca -> [D01, D02, D03] en lineal y AVL."""
+    """T02 (RT03, RT04, RT07): busca -> [D01, D02, D03] en los 3 métodos."""
 
     def test_busca(self):
         self.assert_modos("busca", ["D01", "D02", "D03"])
@@ -394,7 +395,7 @@ class T16ConsultaInvalida(BaseConCSV):
         with self.assertRaises(ValueError):
             adaptador.buscar("python", "inexistente")
         with self.assertRaises(NotImplementedError):
-            adaptador.buscar("python", "hash")
+            adaptador.buscar("python", "bloom_hash")
         with self.assertRaises(NotImplementedError):
             adaptador.ranking(3)
         with self.assertRaises(NotImplementedError):

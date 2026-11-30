@@ -1,9 +1,12 @@
-"""Motor de búsqueda de E1: corpus, índice invertido, lineal y AVL.
+"""Motor de búsqueda: corpus, índice invertido, lineal, AVL y hash (E1-E2).
 
 Todo el estado vive en una única tupla _Estado. reiniciar_corpus (RT05)
 construye un estado nuevo completo en variables locales y solo al final lo
 publica con UNA asignación; si algo falla antes, self._estado no se toca y
 el corpus anterior queda íntegro (T07, T14, T15).
+
+E2 agrega la tabla hash propia (RT10-RT13) al mismo estado: se reconstruye
+junto con el AVL en cada reinicio, así que nunca quedan términos residuales.
 """
 
 from typing import NamedTuple
@@ -11,9 +14,9 @@ from typing import NamedTuple
 from .avl import ArbolAVL
 from .carga import cargar_documentos
 from .indice import buscar_lineal, construir_indice, validar_consulta
+from .tabla_hash import TablaHash
 
-MODOS_E1 = ("lineal", "avl")
-MODOS_E2 = ("hash", "bloom_hash")
+MODOS = ("lineal", "avl", "hash", "bloom_hash")
 
 
 class _Estado(NamedTuple):
@@ -21,6 +24,7 @@ class _Estado(NamedTuple):
     documentos: tuple
     indice: dict
     arbol: ArbolAVL
+    tabla: TablaHash
 
 
 class MotorBusqueda:
@@ -55,24 +59,33 @@ class MotorBusqueda:
             arbol.insertar(termino, ids)
         if not arbol.verificar():
             raise RuntimeError("El AVL construido viola sus invariantes.")
-        self._estado = _Estado(str(ruta), tuple(documentos), indice, arbol)
+        tabla = TablaHash()
+        for termino, (_, ids) in indice.items():
+            tabla.hash_insertar(termino, ids)
+        if len(tabla) != len(indice):
+            raise RuntimeError("La tabla hash perdió términos del índice.")
+        self._estado = _Estado(
+            str(ruta), tuple(documentos), indice, arbol, tabla
+        )
 
     # Búsqueda -------------------------------------------------------
     def buscar(self, termino, modo="avl"):
         """IDs ordenados que contienen el término, según el modo."""
-        if modo in MODOS_E2:
-            raise NotImplementedError(
-                f"El modo '{modo}' se implementa a partir de E2."
-            )
-        if modo not in MODOS_E1:
+        if modo not in MODOS:
             raise ValueError(
                 f"Modo desconocido '{modo}'. Modos: lineal, avl, hash, "
                 "bloom_hash."
+            )
+        if modo == "bloom_hash":
+            raise NotImplementedError(
+                "El modo 'bloom_hash' todavía no está integrado."
             )
         estado = self._requerir_estado()
         token = validar_consulta(termino)
         if modo == "lineal":
             return buscar_lineal(estado.documentos, token)
+        if modo == "hash":
+            return estado.tabla.hash_buscar(token)
         return estado.arbol.buscar(token)
 
     def buscar_avl_con_traza(self, termino):
@@ -100,6 +113,11 @@ class MotorBusqueda:
     def arbol(self):
         """El AVL del corpus actual (para diagnóstico y pruebas)."""
         return self._requerir_estado().arbol
+
+    @property
+    def tabla(self):
+        """La tabla hash del corpus actual (para diagnóstico y pruebas)."""
+        return self._requerir_estado().tabla
 
     def ids_documentos(self):
         return [doc.doc_id for doc in self._requerir_estado().documentos]
