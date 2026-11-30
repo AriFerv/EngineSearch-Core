@@ -1,4 +1,4 @@
-"""Motor de búsqueda: corpus, índice invertido, lineal, AVL y hash (E1-E2).
+"""Motor de búsqueda: corpus, índice, lineal, AVL, hash, Bloom, ranking.
 
 Todo el estado vive en una única tupla _Estado. reiniciar_corpus (RT05)
 construye un estado nuevo completo en variables locales y solo al final lo
@@ -10,6 +10,11 @@ mismo estado: se reconstruyen junto con el AVL en cada reinicio, así que
 nunca quedan términos residuales. En el modo bloom_hash, un False del Bloom
 responde ausente; un True siempre se verifica en la tabla hash, por eso el
 resultado final es exacto aunque el Bloom tenga falsos positivos (T21).
+
+El ranking de términos (RT18-RT20) es una operación global sobre todo el
+vocabulario, separada del flujo de una consulta: se calcula bajo demanda
+desde el estado vigente, con el in-order del AVL como entrada del Counting
+Sort, y se contrasta con el oráculo sorted() de src/ranking.py.
 """
 
 from typing import NamedTuple
@@ -18,6 +23,9 @@ from .avl import ArbolAVL
 from .bloom import FiltroBloom, bloom_construir, bloom_parametros
 from .carga import cargar_documentos
 from .indice import buscar_lineal, construir_indice, validar_consulta
+from .ranking import (
+    pares_alfabeticos, ranking_counting, ranking_referencia, validar_top_k,
+)
 from .tabla_hash import TablaHash
 
 MODOS = ("lineal", "avl", "hash", "bloom_hash")
@@ -35,6 +43,11 @@ class _Estado(NamedTuple):
     arbol: ArbolAVL
     tabla: TablaHash
     bloom: FiltroBloom
+
+
+def _pares_del_indice(indice):
+    """[(término, frecuencia)] leídos del índice, sin pasar por el AVL."""
+    return [(termino, datos[0]) for termino, datos in indice.items()]
 
 
 class MotorBusqueda:
@@ -122,6 +135,38 @@ class MotorBusqueda:
         if ids:
             return ids, ETAPA_ENCONTRADO_HASH
         return [], ETAPA_FALSO_POSITIVO
+
+    # Ranking (RT18-RT20) --------------------------------------------
+    def ranking_counting(self, top_k):
+        """RT18: [(término, frecuencia)] por frecuencia desc., empates A-Z.
+
+        Entrada del Counting Sort: el in-order del AVL (orden alfabético).
+        """
+        validar_top_k(top_k)
+        estado = self._requerir_estado()
+        return ranking_counting(
+            pares_alfabeticos(estado.arbol, estado.indice), top_k
+        )
+
+    def ranking_referencia(self, top_k):
+        """RT19: mismo ranking con sorted() sobre el índice (oráculo)."""
+        validar_top_k(top_k)
+        estado = self._requerir_estado()
+        return ranking_referencia(_pares_del_indice(estado.indice), top_k)
+
+    def verificar_ranking(self):
+        """RT20: True si Counting Sort y el oráculo coinciden en todo V.
+
+        Se compara la lista completa (top_k = V). Los dos cálculos usan el
+        MISMO estado, tomado una sola vez, aunque otro hilo recargue.
+        """
+        estado = self._requerir_estado()
+        v = len(estado.indice)
+        con_conteo = ranking_counting(
+            pares_alfabeticos(estado.arbol, estado.indice), v
+        )
+        con_oraculo = ranking_referencia(_pares_del_indice(estado.indice), v)
+        return con_conteo == con_oraculo
 
     # Consulta de estado ---------------------------------------------
     def frecuencia(self, termino):

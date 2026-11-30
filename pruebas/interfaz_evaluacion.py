@@ -1,8 +1,8 @@
 """Adaptador de evaluación (Parte B, sección 1).
 
 Expone cargar(ruta), buscar(termino, modo), ranking(k) y
-sugerir(termino, max_dist=2) sobre un único motor. En E1 solo funcionan
-los modos "lineal" y "avl"; el resto se marca como no implementado.
+sugerir(termino, max_dist=2) sobre un único motor. En E2 funcionan los
+cuatro modos de buscar y ranking(k); sugerir se implementa en E3.
 """
 
 import sys
@@ -23,12 +23,13 @@ def cargar(ruta):
 
 
 def buscar(termino, modo):
-    """list[str] con IDs ordenados. Modos E1: 'lineal' y 'avl'."""
+    """list[str] con IDs ordenados. Modos: lineal, avl, hash, bloom_hash."""
     return _motor.buscar(termino, modo)
 
 
 def ranking(k):
-    raise NotImplementedError("ranking(k) se implementa en E2.")
+    """list[tuple[str, int]] con (término, frecuencia); Counting Sort."""
+    return _motor.ranking_counting(k)
 
 
 def sugerir(termino, max_dist=2):

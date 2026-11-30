@@ -396,8 +396,10 @@ class T16ConsultaInvalida(BaseConCSV):
         with self.assertRaises(ValueError):
             adaptador.buscar("python", "inexistente")
         self.assertEqual(adaptador.buscar("python", "bloom_hash"), ["D01"])
-        with self.assertRaises(NotImplementedError):
-            adaptador.ranking(3)
+        self.assertEqual(adaptador.ranking(2),
+                         [("palabras", 4), ("busca", 3)])
+        with self.assertRaises(ValueError):
+            adaptador.ranking(0)
         with self.assertRaises(NotImplementedError):
             adaptador.sugerir("pythom")
 

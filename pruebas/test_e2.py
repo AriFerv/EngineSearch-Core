@@ -5,6 +5,7 @@ Ejecutar desde la raíz del proyecto:
     python -m unittest discover -s pruebas -v
 """
 
+import inspect
 import os
 import random
 import string
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PRUEBAS = Path(__file__).resolve().parent
 RAIZ = PRUEBAS.parent
@@ -26,6 +28,11 @@ from src.bloom import (  # noqa: E402
 from src.motor import (  # noqa: E402
     ETAPA_DESCARTE_BLOOM, ETAPA_ENCONTRADO_HASH, ETAPA_FALSO_POSITIVO,
     MotorBusqueda,
+)
+from src import ranking as modulo_ranking  # noqa: E402
+from src.ranking import (  # noqa: E402
+    count_estable, ordenar_por_frecuencia, pares_alfabeticos,
+    ranking_counting, ranking_referencia,
 )
 from src.tabla_hash import TablaHash, fnv1a  # noqa: E402
 
@@ -451,6 +458,215 @@ class T21BloomIntegradoConHash(unittest.TestCase):
         with self.assertRaises(ValueError):
             motor.reiniciar_corpus(invalido)
         self.assertEqual(motor.bloom.parametros()["n"], n_antes)
+
+
+# Ranking con Counting Sort (RT18-RT20) --------------------------------
+EJEMPLO_PARES = [("avl", 3), ("bloom", 5), ("hash", 3), ("python", 5),
+                 ("zeta", 1)]
+EJEMPLO_RANKING = [("bloom", 5), ("python", 5), ("avl", 3), ("hash", 3),
+                   ("zeta", 1)]
+PRIMEROS_8_REFERENCIA = [
+    ("palabras", 4), ("busca", 3), ("datos", 3), ("algoritmos", 2),
+    ("de", 2), ("python", 2), ("un", 2), ("y", 2),
+]
+
+
+def pares_al_azar(azar, v_max=40, f_max=200):
+    """[(término, frecuencia)] alfabéticos, con muchos empates y acentos."""
+    terminos = sorted({
+        "".join(azar.choices("abcñé", k=azar.randint(1, 4)))
+        for _ in range(azar.randint(0, v_max))
+    })
+    tope = azar.choice([1, 2, 3, 10, f_max])
+    return [(t, azar.randint(1, tope)) for t in terminos]
+
+
+class T11RankingDeEmpate(unittest.TestCase):
+    """T11 (RT18, RT19): misma lista que sorted; empates alfabéticos."""
+
+    def test_ejemplo_a_mano(self):
+        self.assertEqual(ranking_counting(EJEMPLO_PARES, 10),
+                         EJEMPLO_RANKING)
+        self.assertEqual(ranking_referencia(EJEMPLO_PARES, 10),
+                         EJEMPLO_RANKING)
+
+    def test_corpus_de_referencia(self):
+        motor = MotorBusqueda()
+        motor.reiniciar_corpus(REFERENCIA)
+        completo = motor.ranking_counting(len(motor.vocabulario()))
+        self.assertEqual(completo[:8], PRIMEROS_8_REFERENCIA)
+        self.assertEqual(completo, motor.ranking_referencia(len(completo)))
+        # Todos los de frecuencia 1 van al final, en orden alfabético.
+        unos = [t for t, f in completo if f == 1]
+        self.assertEqual(unos, sorted(unos))
+        self.assertEqual(sum(f for _, f in completo),
+                         sum(d[0] for d in motor.indice.values()))
+
+    def test_empates_en_orden_alfabetico_con_acentos(self):
+        motor = MotorBusqueda()
+        motor.reiniciar_corpus(EXTRA)
+        completo = motor.ranking_counting(10 ** 6)
+        self.assertEqual(completo, motor.ranking_referencia(10 ** 6))
+        self.assertEqual(completo[0], ("y", 10))
+        self.assertEqual(completo[1], ("ñandú", 4))
+        for (t1, f1), (t2, f2) in zip(completo, completo[1:]):
+            self.assertTrue(f1 > f2 or (f1 == f2 and t1 < t2), (t1, t2))
+
+    def test_estabilidad_con_todas_las_frecuencias_iguales(self):
+        pares = [("a", 1), ("b", 1), ("c", 1), ("d", 1)]
+        self.assertEqual(ranking_counting(pares, 4), pares)
+        pares = [("a", 7), ("b", 7), ("c", 7)]
+        self.assertEqual(ranking_counting(pares, 3), pares)
+
+    def test_orden_inverso_si_cada_frecuencia_es_distinta(self):
+        pares = [("a", 1), ("b", 2), ("c", 3), ("d", 4)]
+        self.assertEqual(ranking_counting(pares, 4), pares[::-1])
+
+    def test_aleatorio_con_semilla_igual_al_oraculo(self):
+        azar = random.Random(2026)
+        for _ in range(500):
+            pares = pares_al_azar(azar)
+            k = azar.randint(1, 60)
+            self.assertEqual(ranking_counting(pares, k),
+                             ranking_referencia(pares, k))
+
+    def test_no_modifica_la_entrada_y_devuelve_tuplas(self):
+        pares = [["a", 2], ["b", 5]]
+        copia = [list(p) for p in pares]
+        resultado = ranking_counting(pares, 2)
+        self.assertEqual(pares, copia)
+        self.assertEqual(resultado, [("b", 5), ("a", 2)])
+        self.assertTrue(all(type(p) is tuple for p in resultado))
+
+    def test_frecuencia_maxima_muy_grande(self):
+        pares = [("a", 1), ("b", 500000), ("c", 1)]
+        self.assertEqual(ranking_counting(pares, 3),
+                         [("b", 500000), ("a", 1), ("c", 1)])
+
+    def test_entrada_vacia(self):
+        self.assertEqual(ranking_counting([], 5), [])
+
+    def test_el_oraculo_no_depende_del_orden_de_entrada(self):
+        revuelto = [("b", 1), ("c", 2), ("a", 1), ("d", 2)]
+        self.assertEqual(ranking_referencia(revuelto, 4),
+                         [("c", 2), ("d", 2), ("a", 1), ("b", 1)])
+
+    def test_la_etapa_evaluada_no_usa_sorted(self):
+        """sorted solo es oráculo (RT19): no aparece en el algoritmo."""
+        for funcion in (count_estable, ordenar_por_frecuencia,
+                        ranking_counting, pares_alfabeticos):
+            fuente = inspect.getsource(funcion)
+            self.assertNotIn("sorted(", fuente, funcion.__name__)
+            self.assertNotIn(".sort(", fuente, funcion.__name__)
+        motor = MotorBusqueda()
+        motor.reiniciar_corpus(REFERENCIA)
+        esperado = motor.ranking_referencia(5)
+        with mock.patch("builtins.sorted", side_effect=AssertionError):
+            self.assertEqual(motor.ranking_counting(5), esperado)
+
+    def test_entrada_mal_ordenada_o_invalida_se_rechaza(self):
+        malas = [
+            [("b", 1), ("a", 1)],               # no alfabética
+            [("a", 1), ("a", 2)],               # término repetido
+            [("a", 0)], [("a", -1)], [("a", 1.5)], [("a", True)],
+            [(1, 1)], [("a",)], ["ab"], [None],
+        ]
+        for pares in malas:
+            with self.assertRaises(ValueError, msg=repr(pares)):
+                ranking_counting(pares, 3)
+
+    def test_clave_fuera_de_rango_no_da_la_vuelta(self):
+        with self.assertRaises(ValueError):
+            count_estable([5], 0, 3)            # 5 no cabe en 0..2
+        with self.assertRaises(ValueError):
+            count_estable([-1], 0, 3)           # -1 no debe leer el final
+
+
+class T19RankingCompletoYLimites(unittest.TestCase):
+    """T19 (RT18-RT20): coincide con el oráculo en todo V; límites de k."""
+
+    def setUp(self):
+        self.motor = MotorBusqueda()
+        self.motor.reiniciar_corpus(REFERENCIA)
+        self.v = len(self.motor.vocabulario())
+
+    def test_coincide_con_el_oraculo_para_todo_k(self):
+        for k in range(1, self.v + 4):
+            self.assertEqual(self.motor.ranking_counting(k),
+                             self.motor.ranking_referencia(k), k)
+        self.assertTrue(self.motor.verificar_ranking())
+
+    def test_top_k_mayor_que_v_devuelve_todos(self):
+        for k in (self.v, self.v + 1, 10 ** 9):
+            ranking = self.motor.ranking_counting(k)
+            self.assertEqual(len(ranking), self.v)
+            self.assertEqual({t for t, _ in ranking},
+                             set(self.motor.vocabulario()))
+            for termino, frecuencia in ranking:
+                self.assertEqual(frecuencia,
+                                 self.motor.frecuencia(termino))
+
+    def test_top_k_menor_es_el_prefijo_del_completo(self):
+        completo = self.motor.ranking_counting(self.v)
+        for k in (1, 2, 5, self.v - 1):
+            self.assertEqual(self.motor.ranking_counting(k), completo[:k])
+
+    def test_top_k_invalido_se_rechaza(self):
+        invalidos = (0, -1, -100, 2.5, 3.0, "3", None, True, [3])
+        for k in invalidos:
+            for llamada in (self.motor.ranking_counting,
+                            self.motor.ranking_referencia,
+                            adaptador.ranking):
+                if llamada is adaptador.ranking:
+                    adaptador.cargar(REFERENCIA)
+                with self.assertRaises(ValueError, msg=repr(k)) as ctx:
+                    llamada(k)
+                self.assertIn("top_k", str(ctx.exception))
+
+    def test_sin_corpus_cargado_hay_error_claro(self):
+        vacio = MotorBusqueda()
+        with self.assertRaises(ValueError):
+            vacio.ranking_counting(3)
+        with self.assertRaises(ValueError):
+            vacio.verificar_ranking()
+
+    def test_verificar_ranking_detecta_un_conteo_roto(self):
+        """Si el conteo no fuera estable o ordenara mal, RT20 lo avisa."""
+        def sin_ordenar(A, minimo, K, key=lambda x: x):
+            return list(A)                      # deja el orden alfabético
+        with mock.patch.object(modulo_ranking, "count_estable",
+                               sin_ordenar):
+            self.assertFalse(self.motor.verificar_ranking())
+        self.assertTrue(self.motor.verificar_ranking())
+
+    def test_adaptador_devuelve_lista_de_tuplas(self):
+        adaptador.cargar(REFERENCIA)
+        ranking = adaptador.ranking(3)
+        self.assertEqual(ranking, PRIMEROS_8_REFERENCIA[:3])
+        self.assertIsInstance(ranking, list)
+        for par in ranking:
+            self.assertIs(type(par), tuple)
+            self.assertIs(type(par[0]), str)
+            self.assertIs(type(par[1]), int)
+
+    def test_reinicio_no_deja_terminos_residuales(self):
+        self.motor.reiniciar_corpus(EXTRA)
+        vocabulario = set(self.motor.vocabulario())
+        ranking = self.motor.ranking_counting(10 ** 6)
+        self.assertEqual({t for t, _ in ranking}, vocabulario)
+        self.assertNotIn("balanceados", vocabulario)
+        invalido = RAIZ / "datos" / "invalidos" / "ids_duplicados.csv"
+        antes = self.motor.ranking_counting(10 ** 6)
+        with self.assertRaises(ValueError):
+            self.motor.reiniciar_corpus(invalido)
+        self.assertEqual(self.motor.ranking_counting(10 ** 6), antes)
+
+    def test_dos_motores_no_comparten_el_ranking(self):
+        otro = MotorBusqueda()
+        otro.reiniciar_corpus(EXTRA)
+        self.assertEqual(self.motor.ranking_counting(1),
+                         [("palabras", 4)])
+        self.assertEqual(otro.ranking_counting(1), [("y", 10)])
 
 
 if __name__ == "__main__":
