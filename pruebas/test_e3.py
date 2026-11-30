@@ -1,14 +1,19 @@
-"""Pruebas de aceptación de E3: T12, T13 y T20 (Levenshtein y sugerencias).
+"""Pruebas de aceptación de E3: T12, T13, T20 y T22.
 
 Cada clase indica la prueba T y los requisitos RT que comprueba:
     T12 (RT21): distancias conocidas y propiedades de la distancia.
     T13 (RT22, RT23): la consulta «pythom» sugiere «python» a distancia 1.
     T20 (RT22, RT23): solo distancia <= max_dist, orden (distancia,
         término), empates y consulta exacta que no altera los IDs.
+    T22: las mediciones son reproducibles y registran generador, semilla,
+        familias A y B, D, P, V, J, repeticiones, unidades y entorno.
 Ejecutar desde la raíz del proyecto:
     python -m unittest discover -s pruebas -v
 """
 
+import contextlib
+import csv
+import io
 import random
 import subprocess
 import sys
@@ -20,16 +25,21 @@ from unittest import mock
 
 PRUEBAS = Path(__file__).resolve().parent
 RAIZ = PRUEBAS.parent
-for ruta in (str(RAIZ), str(PRUEBAS)):
+for ruta in (str(RAIZ), str(PRUEBAS), str(RAIZ / "datos"),
+             str(RAIZ / "mediciones")):
     if ruta not in sys.path:
         sys.path.insert(0, ruta)
 
+import benchmark  # noqa: E402
+import benchmark_e3  # noqa: E402
+import generador_corpus  # noqa: E402
 import interfaz_evaluacion as adaptador  # noqa: E402
 from src import levenshtein as modulo_lev  # noqa: E402
 from src.levenshtein import (  # noqa: E402
     construir_tabla, levenshtein, reconstruir, sugerir_en, validar_max_dist,
 )
 from src.motor import MODOS, MotorBusqueda  # noqa: E402
+from src.tabla_hash import TablaHash  # noqa: E402
 
 REFERENCIA = RAIZ / "datos" / "documentos_referencia.csv"
 IDS_DUPLICADOS = RAIZ / "datos" / "invalidos" / "ids_duplicados.csv"
@@ -404,6 +414,285 @@ class T20SugerenciasLimiteYEmpate(BaseMotor):
         self.assertEqual(self.motor.sugerir("zebra"), [("cebra", 1)])
         self.assertEqual(self.motor.sugerir("zorra", 1),
                          [("zorro", 1)])
+
+
+# Parámetros chicos para que T22 corra en pocos segundos.
+ARGS_CHICOS = [
+    "--familias", "A,B", "--docs", "12,24,36", "--semilla", "2026",
+    "--repeticiones", "7", "--consultas", "10", "--sugerencias", "3",
+    "--v-barrido", "30,60", "--fmax-barrido", "4,40", "--zipf", "1.0,2.0",
+    "--docs-desiguales", "15",
+]
+UNIDADES_DE_TIEMPO = {"ms", "ns/consulta", "ms/consulta"}
+UNIDADES_VALIDAS = UNIDADES_DE_TIEMPO | {"terminos", "claves"}
+
+
+def correr_benchmark_e3(argumentos, salida):
+    """Ejecuta benchmark_e3.main sin ensuciar la consola de las pruebas."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        codigo = benchmark_e3.main(argumentos + ["--salida", str(salida)])
+    return codigo
+
+
+class T22ReproducibilidadDeMediciones(unittest.TestCase):
+    """T22: generador, semilla, familias A/B, D, P, V, J, repeticiones y
+    unidades quedan registrados; las mediciones son reproducibles."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.csv = Path(cls._tmp.name) / "resultados.csv"
+        cls.codigo = correr_benchmark_e3(ARGS_CHICOS, cls.csv)
+        with open(cls.csv, encoding="utf-8", newline="") as archivo:
+            lector = csv.DictReader(archivo)
+            cls.columnas = lector.fieldnames
+            cls.filas = list(lector)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_termina_bien_y_escribe_el_csv(self):
+        self.assertEqual(self.codigo, 0)
+        self.assertGreater(len(self.filas), 100)
+        self.assertEqual(self.columnas, benchmark_e3.COLUMNAS)
+
+    def test_columnas_obligatorias(self):
+        for columna in ("familia", "D", "P", "V", "J", "M", "alfa", "Fmax",
+                        "semilla", "unidad", "repeticiones", "mediana",
+                        "q1", "q3", "iqr", "python", "sistema", "cpus"):
+            self.assertIn(columna, self.columnas)
+        for columna in ("familia", "D", "P", "V", "J", "semilla", "unidad",
+                        "repeticiones"):
+            self.assertIn(columna, benchmark.COLUMNAS)
+
+    def test_dos_familias_y_tres_escalas(self):
+        base = [f for f in self.filas if f["escenario"] == "sugerencias"]
+        self.assertEqual({f["familia"] for f in base}, {"A", "B"})
+        for familia in "AB":
+            escalas = {f["D"] for f in base if f["familia"] == familia}
+            self.assertEqual(escalas, {"12", "24", "36"})
+
+    def test_d_p_v_j_son_enteros_positivos_en_las_dos_familias(self):
+        for fila in self.filas:
+            if fila["familia"] not in ("A", "B"):
+                continue
+            for columna in ("D", "P", "V", "J", "Fmax", "M"):
+                with self.subTest(columna=columna, fila=fila["etapa"]):
+                    self.assertGreater(int(fila[columna]), 0)
+            self.assertGreaterEqual(int(fila["J"]), int(fila["V"]))
+            self.assertGreaterEqual(int(fila["P"]), int(fila["J"]))
+
+    def test_semilla_unidades_y_repeticiones_en_cada_fila(self):
+        for fila in self.filas:
+            self.assertEqual(fila["semilla"], "2026")
+            self.assertIn(fila["unidad"], UNIDADES_VALIDAS)
+            if fila["unidad"] in UNIDADES_DE_TIEMPO:
+                self.assertGreaterEqual(int(fila["repeticiones"]), 7)
+                self.assertLessEqual(float(fila["q1"]),
+                                     float(fila["mediana"]))
+                self.assertLessEqual(float(fila["mediana"]),
+                                     float(fila["q3"]))
+                self.assertAlmostEqual(
+                    float(fila["iqr"]),
+                    float(fila["q3"]) - float(fila["q1"]), delta=0.002)
+
+    def test_entorno_registrado_en_cada_fila(self):
+        esperado = benchmark.entorno()
+        for fila in self.filas:
+            self.assertEqual(fila["python"], esperado["python"])
+            self.assertEqual(fila["sistema"], esperado["sistema"])
+            self.assertEqual(fila["cpus"], str(esperado["cpus"]))
+
+    def test_estan_todos_los_escenarios_de_e3(self):
+        escenarios = {f["escenario"] for f in self.filas}
+        self.assertIn("sugerencias", escenarios)
+        self.assertIn("colisiones_desfavorables", escenarios)
+        self.assertIn("ranking_sintetico", escenarios)
+        self.assertTrue(any(e.startswith("frecuencias_desiguales")
+                            for e in escenarios))
+        self.assertTrue(any(e.startswith("perfiles_Q")
+                            for e in escenarios))
+
+    def test_escenario_de_colisiones_tiene_cadenas_mas_largas(self):
+        largas = {}
+        for fila in self.filas:
+            if fila["conjunto"] == "cadena_maxima":
+                clave = (fila["familia"], fila["D"])
+                largas.setdefault(clave, {})[fila["estructura"]] = \
+                    float(fila["mediana"])
+        self.assertEqual(len(largas), 6)
+        for clave, par in largas.items():
+            self.assertGreater(par["hash_cadenas_largas"],
+                               par["hash_normal"], clave)
+
+    def test_perfiles_q_dos_perfiles_y_modelo_b_mas_q_por_t(self):
+        filas = [f for f in self.filas if f["etapa"] == "perfil_Q"
+                 and f["familia"] == "B" and f["D"] == "36"]
+        self.assertEqual({f["estructura"] for f in filas},
+                         {"avl", "hash", "bloom_hash"})
+        for estructura in ("avl", "hash", "bloom_hash"):
+            por = {f["conjunto"]: float(f["mediana"]) for f in filas
+                   if f["estructura"] == estructura}
+            B = por["B = construir índice y estructura"]
+            t = por["t = costo medio por consulta"]
+            for q in benchmark_e3.PERFILES_Q:
+                estimado = por[f"T = B + Q·t estimado, Q={q}"]
+                self.assertAlmostEqual(estimado, B + q * t * 1e-6,
+                                       delta=0.1 * estimado, msg=estructura)
+            self.assertLess(por["T = B + Q·t estimado, Q=1000"],
+                            por["T = B + Q·t estimado, Q=1000000"])
+        self.assertEqual(len(benchmark_e3.PERFILES_Q), 2)
+
+    def test_el_mismo_corpus_con_la_misma_semilla(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            primero = benchmark_e3.preparar("A", 30, 2026, carpeta)
+            segundo = benchmark_e3.preparar("A", 30, 2026, carpeta)
+            otro = benchmark_e3.preparar("A", 30, 7, carpeta)
+        self.assertEqual(primero.sha, segundo.sha)
+        self.assertEqual(primero.base, segundo.base)
+        self.assertNotEqual(primero.sha, otro.sha)
+        self.assertEqual(primero.meta["semilla"], 2026)
+
+    def test_segunda_corrida_da_las_mismas_cifras_de_corpus(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            salida = Path(carpeta) / "otra.csv"
+            self.assertEqual(correr_benchmark_e3(ARGS_CHICOS, salida), 0)
+            with open(salida, encoding="utf-8", newline="") as archivo:
+                otras = list(csv.DictReader(archivo))
+
+        def descripcion(filas):
+            return sorted({(f["escenario"], f["familia"], f["D"], f["P"],
+                            f["V"], f["J"], f["M"], f["alfa"], f["Fmax"])
+                           for f in filas})
+        self.assertEqual(descripcion(self.filas), descripcion(otras))
+        self.assertEqual(len(self.filas), len(otras))
+
+    def test_parametros_invalidos_se_rechazan(self):
+        casos = [
+            ["--repeticiones", "6"],
+            ["--docs", "10,20"],
+            ["--familias", "C"],
+            ["--docs", "diez,20,30"],
+        ]
+        for extra in casos:
+            with self.subTest(extra=extra):
+                with tempfile.TemporaryDirectory() as carpeta:
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        codigo = correr_benchmark_e3(
+                            ARGS_CHICOS + extra, Path(carpeta) / "x.csv")
+                    self.assertEqual(codigo, 1)
+                    self.assertFalse((Path(carpeta) / "x.csv").exists())
+
+    def test_consultas_de_sugerencia_tienen_un_solo_error(self):
+        azar = random.Random(3)
+        palabras = ["a", "ab", "casa", "python", "algoritmos", "zeta"] * 40
+        for palabra in palabras:
+            con_error = benchmark_e3._con_un_error(palabra, azar)
+            self.assertEqual(levenshtein(palabra, con_error), 1,
+                             (palabra, con_error))
+        with tempfile.TemporaryDirectory() as carpeta:
+            p = benchmark_e3.preparar("B", 20, 2026, carpeta)
+        grupos = benchmark_e3.consultas_de_sugerencia(p.indice, 2026, 3)
+        self.assertIn("ausentes", grupos)
+        for nombre, consultas in grupos.items():
+            self.assertTrue(consultas, nombre)
+            for consulta in consultas:
+                self.assertEqual(consulta, consulta.casefold())
+                if nombre.startswith("typos"):
+                    self.assertTrue(any(
+                        levenshtein(consulta, t) == 1 for t in p.indice),
+                        consulta)
+
+    def test_pares_sinteticos_tienen_v_y_fmax_exactos(self):
+        pares = benchmark_e3.pares_sinteticos(500, 4321, 2026)
+        self.assertEqual(len(pares), 500)
+        self.assertEqual(max(f for _, f in pares), 4321)
+        terminos = [t for t, _ in pares]
+        self.assertEqual(terminos, sorted(terminos))
+        self.assertEqual(pares, benchmark_e3.pares_sinteticos(500, 4321,
+                                                              2026))
+
+
+class T22SeDetieneSiLasSalidasDifieren(unittest.TestCase):
+    """T22: antes de comparar velocidades se comprueba que las salidas
+    sean iguales; si no, el experimento se detiene."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.p = benchmark_e3.preparar("B", 20, 2026, cls._tmp.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_sugerencias_con_poda_distinta(self):
+        original = benchmark_e3.sugerir_en
+
+        def torcido(vocabulario, consulta, max_dist=2, podar=True):
+            resultado = original(vocabulario, consulta, max_dist, podar)
+            return resultado if podar else resultado + [("zzz", 0)]
+
+        with mock.patch.object(benchmark_e3, "sugerir_en", torcido):
+            with self.assertRaises(AssertionError):
+                benchmark_e3.escenario_sugerencias(self.p, 7, 2, 2026)
+
+    def test_sugerencias_con_motor_distinto(self):
+        with mock.patch.object(MotorBusqueda, "sugerir",
+                               return_value=[("zzz", 9)]):
+            with self.assertRaises(AssertionError):
+                benchmark_e3.escenario_sugerencias(self.p, 7, 2, 2026)
+
+    def test_sugerencias_cuentan_bien_los_terminos_comparados(self):
+        filas, comparaciones = benchmark_e3.escenario_sugerencias(
+            self.p, 7, 3, 2026)
+        grupos = benchmark_e3.consultas_de_sugerencia(
+            self.p.indice, 2026, 3)
+        self.assertEqual(comparaciones,
+                         sum(len(c) for c in grupos.values()))
+        vocabulario = list(self.p.indice)
+        for f in filas:
+            if f["estructura"] != "terminos_comparados_con_poda":
+                continue
+            consultas = grupos[f["conjunto"]]
+            esperado = sum(
+                sum(1 for t in vocabulario if abs(len(t) - len(c)) <= 2)
+                for c in consultas) / len(consultas)
+            self.assertAlmostEqual(f["mediana"], esperado, places=2)
+            self.assertLessEqual(f["mediana"], len(vocabulario))
+
+    def test_colisiones_cuentan_las_comparaciones(self):
+        filas, comparaciones = benchmark_e3.escenario_colisiones(
+            self.p, 7, 10, 2026)
+        grupos = benchmark_e3.b.armar_consultas(self.p.indice, 10, 2026)
+        self.assertEqual(comparaciones,
+                         sum(len(g) for g in grupos.values()))
+        self.assertEqual(len(filas), 6)
+
+    def test_colisiones_con_tabla_distinta(self):
+        class Mala(TablaHash):
+            def hash_buscar(self, clave):
+                return ["X"]
+
+        with mock.patch.object(benchmark_e3, "TablaHash", Mala):
+            with self.assertRaises(AssertionError):
+                benchmark_e3.escenario_colisiones(self.p, 7, 10, 2026)
+
+    def test_ranking_sintetico_con_orden_distinto(self):
+        def al_reves(pares):
+            return list(reversed(
+                benchmark_e3.ranking_referencia(pares, len(pares))))
+
+        with mock.patch.object(benchmark_e3, "ordenar_por_frecuencia",
+                               al_reves):
+            with self.assertRaises(AssertionError):
+                benchmark_e3.escenario_ranking_sintetico(
+                    [30], [5], 30, 5, 7, 2026)
+
+    def test_corpus_generado_coincide_con_el_generador(self):
+        filas, _ = generador_corpus.generar_corpus("B", 20, 2026)
+        self.assertEqual(len(self.p.documentos), len(filas))
 
 
 if __name__ == "__main__":
