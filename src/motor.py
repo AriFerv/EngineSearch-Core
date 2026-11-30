@@ -15,6 +15,11 @@ El ranking de términos (RT18-RT20) es una operación global sobre todo el
 vocabulario, separada del flujo de una consulta: se calcula bajo demanda
 desde el estado vigente, con el in-order del AVL como entrada del Counting
 Sort, y se contrasta con el oráculo sorted() de src/ranking.py.
+
+E3 agrega las sugerencias por distancia de Levenshtein (RT21-RT23). Se
+calculan bajo demanda sobre el vocabulario del estado vigente y no alteran
+el resultado exacto: busqueda_con_sugerencia primero busca la palabra y solo
+si está ausente muestra alternativas; la lista exacta sigue siendo [].
 """
 
 from typing import NamedTuple
@@ -23,6 +28,7 @@ from .avl import ArbolAVL
 from .bloom import FiltroBloom, bloom_construir, bloom_parametros
 from .carga import cargar_documentos
 from .indice import buscar_lineal, construir_indice, validar_consulta
+from .levenshtein import sugerir_en
 from .ranking import (
     pares_alfabeticos, ranking_counting, ranking_referencia, validar_top_k,
 )
@@ -167,6 +173,50 @@ class MotorBusqueda:
         )
         con_oraculo = ranking_referencia(_pares_del_indice(estado.indice), v)
         return con_conteo == con_oraculo
+
+    # Sugerencias (RT22-RT23) ----------------------------------------
+    def sugerir(self, consulta, max_dist=2):
+        """RT22: [(término, distancia)] con distancia <= max_dist.
+
+        Usa la misma normalización y validación de palabra única que la
+        búsqueda exacta. Orden: (distancia, término).
+        """
+        estado = self._requerir_estado()
+        token = validar_consulta(consulta)
+        return sugerir_en(estado.indice, token, max_dist)
+
+    def busqueda_con_sugerencia(self, consulta, max_dist=2,
+                                modo="bloom_hash"):
+        """RT23: (IDs exactos, sugerencias).
+
+        Si la palabra existe, las sugerencias son [] (no se ofrecen
+        alternativas). Si está ausente, los IDs siguen siendo [] y las
+        sugerencias son las de sugerir(). Todo sale de UN solo estado.
+        """
+        if modo not in MODOS:
+            raise ValueError(
+                f"Modo desconocido '{modo}'. Modos: lineal, avl, hash, "
+                "bloom_hash."
+            )
+        estado = self._requerir_estado()
+        token = validar_consulta(consulta)
+        ids = self._ids_en(estado, token, modo)
+        if ids:
+            return ids, []
+        return ids, sugerir_en(estado.indice, token, max_dist)
+
+    @staticmethod
+    def _ids_en(estado, token, modo):
+        """IDs de un token ya validado, leídos de un estado concreto."""
+        if modo == "lineal":
+            return buscar_lineal(estado.documentos, token)
+        if modo == "hash":
+            return estado.tabla.hash_buscar(token)
+        if modo == "bloom_hash":
+            if not estado.bloom.bloom_podria_estar(token):
+                return []
+            return estado.tabla.hash_buscar(token)
+        return estado.arbol.buscar(token)
 
     # Consulta de estado ---------------------------------------------
     def frecuencia(self, termino):

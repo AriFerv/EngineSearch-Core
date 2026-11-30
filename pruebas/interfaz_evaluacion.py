@@ -1,8 +1,8 @@
 """Adaptador de evaluación (Parte B, sección 1).
 
 Expone cargar(ruta), buscar(termino, modo), ranking(k) y
-sugerir(termino, max_dist=2) sobre un único motor. En E2 funcionan los
-cuatro modos de buscar y ranking(k); sugerir se implementa en E3.
+sugerir(termino, max_dist=2) sobre un único motor. Funcionan los cuatro
+modos de buscar, ranking(k) y sugerir (E3).
 """
 
 import sys
@@ -33,4 +33,6 @@ def ranking(k):
 
 
 def sugerir(termino, max_dist=2):
-    raise NotImplementedError("sugerir() se implementa en E3.")
+    """list[tuple[str, int]] con (término, distancia), orden (dist, término).
+    """
+    return _motor.sugerir(termino, max_dist)
