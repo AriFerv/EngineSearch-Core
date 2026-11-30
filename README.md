@@ -1,9 +1,11 @@
-# EngineSearch-Core — Entrega E2 (ICC006 Análisis de Algoritmos)
+# EngineSearch-Core — Entrega E3 (ICC006 Análisis de Algoritmos)
 
-- Equipo: Individual
+- Equipo: Individual (trabajo individual, con permiso del profesor)
 - Alumno: Ari Gabriel Fernandez Villarreal (matrícula M045944)
-- Repositorio: https://github.com/AriFerv/EngineSearch-Core 
-- Entrega del proyecto: E2 (incluye el núcleo de E1)
+- Repositorio: https://github.com/AriFerv/EngineSearch-Core
+- Entrega del proyecto: E3 (incluye el núcleo de E1 y lo de E2)
+- Video: ver `video_o_enlace.txt`
+- Informe final: `informe_final.pdf` (10 secciones; incluye la matriz T01-T22 y la decisión técnica)
 
 ## Requisitos
 
@@ -19,19 +21,23 @@ Ejecutar siempre desde la carpeta raíz del proyecto. En Windows use `py` en lug
 python -m src.main                         # consola interactiva
 python -m src.main --demo                  # demostración mínima de E1
 python -m src.main --demo-e2               # demostración mínima de E2
+python -m src.main --demo-e3               # demostración mínima de E3
 python -m src.main datos/corpus_extra.csv  # consola con otro corpus
-python -m unittest discover -s pruebas -v  # todas las pruebas (E1 y E2)
+python -m unittest discover -s pruebas -v  # todas las pruebas (T01 a T22)
+python pruebas/matriz_pruebas.py --csv evidencias/matriz_T01_T22.csv   # matriz T01-T22
 python datos/generador_corpus.py --familia A --docs 500 --semilla 2026 --salida datos/generados/A_500.csv
 python mediciones/benchmark.py --familias A,B --docs 500,2000,5000 --semilla 2026 --repeticiones 7 --salida mediciones/resultados_E2.csv
+python mediciones/benchmark_e3.py --familias A,B --docs 500,2000,5000 --semilla 2026 --repeticiones 7 --salida mediciones/resultados_E3.csv
 ```
 
 Comandos de la consola: `cargar <ruta>`, `buscar <palabra>` (lineal, AVL,
-hash y Bloom+hash), `ranking [k]`, `resumen`, `avl`, `hash`, `bloom`, `demo`,
-`demo2`, `ayuda`, `salir`.
+hash y Bloom+hash; si la palabra no existe muestra sugerencias),
+`sugerir <palabra> [d]`, `ranking [k]`, `resumen`, `avl`, `hash`, `bloom`,
+`demo`, `demo2`, `demo3`, `ayuda`, `salir`.
 
-El benchmark tarda unos minutos, comprueba que todos los métodos devuelven
-las mismas salidas antes de medir velocidad y se detiene si alguna difiere.
-Para tiempos limpios conviene cerrar otros programas mientras corre.
+Cada benchmark tarda unos minutos, comprueba que los métodos devuelven las
+mismas salidas antes de medir velocidad y se detiene si alguna difiere. Para
+tiempos limpios conviene cerrar otros programas mientras corre.
 
 ## Estructura
 
@@ -47,57 +53,72 @@ src/avl.py                        árbol AVL propio (RT06-RT09)
 src/tabla_hash.py                 tabla hash propia con FNV-1a y rehash (RT10-RT13)
 src/bloom.py                      filtro Bloom propio (RT14-RT17)
 src/ranking.py                    ranking con Counting Sort estable y oráculo (RT18-RT20)
-src/motor.py                      estado del corpus, reinicio atómico y modos de búsqueda
+src/levenshtein.py                distancia de edición y sugerencias (RT21, RT22)
+src/motor.py                      estado del corpus, reinicio atómico, modos de búsqueda,
+                                  sugerir y busqueda_con_sugerencia (RT23)
 src/main.py                       consola y demostraciones
-mediciones/benchmark.py           benchmark con igualdad de salidas previa
-mediciones/resultados_E2.csv      resultados medidos (semilla 2026)
+mediciones/benchmark.py           benchmark de E2 (familias A y B, igualdad de salidas previa)
+mediciones/benchmark_e3.py        benchmark de E3 (sugerencias, colisiones, Fmax, perfiles de Q)
+mediciones/resultados_E2.csv      resultados medidos en E2 (semilla 2026)
+mediciones/resultados_E3.csv      resultados medidos en E3 (semilla 2026)
 pruebas/interfaz_evaluacion.py    adaptador: cargar, buscar, ranking, sugerir
-pruebas/test_engine_search.py     pruebas de E1
-pruebas/test_e2.py                pruebas de E2
-pruebas/test_mediciones.py        pruebas del generador y del benchmark
-evidencias/                       E1_Evidencias_arifernandez.pdf, E2_Evidencias_arifernandez.pdf
+pruebas/test_engine_search.py     pruebas de E1 (T01-T08, T14-T16)
+pruebas/test_e2.py                pruebas de E2 (T09-T11, T17-T19, T21)
+pruebas/test_e3.py                pruebas de E3 (T12, T13, T20, T22)
+pruebas/test_mediciones.py        pruebas del generador y del benchmark de E2
+pruebas/matriz_pruebas.py         matriz T01-T22: entrada, esperado, obtenido, estado
+evidencias/                       PDF de evidencias de E1 y E2, matriz_T01_T22.csv
+informe_final.pdf                 informe final (10 secciones)
+video_o_enlace.txt                video de 5 a 7 minutos (archivo o enlace)
 bitacora_contribuciones.md        bitácora
 ```
 
-## Alcance de E2
+## Alcance de E3
 
-Incluido: tabla hash propia con encadenamiento y rehash, filtro Bloom propio
-integrado con la hash (modo `bloom_hash`), ranking con Counting Sort estable
-contrastado con `sorted`, generador de corpus con semilla y benchmark
-preliminar. Pendiente para E3: distancia de Levenshtein y `sugerir`
-(`pruebas/interfaz_evaluacion.sugerir` todavía lanza `NotImplementedError`).
+Incluido: distancia de Levenshtein propia por programación dinámica
+(`src/levenshtein.py`), `sugerir(consulta, max_dist=2)`, la búsqueda con
+sugerencia (`busqueda_con_sugerencia`), la suite completa T01 a T22, un
+benchmark que completa el de E2 y el informe final. Bloofi, filtros Bloom con
+contadores o escalables, FKS, mochila y Huffman no se implementaron (solo se
+explican en el informe y en la defensa).
 
-| Prueba | Qué comprueba | Clase en `test_e2.py` |
+| Prueba | Qué comprueba | Clase en `test_e3.py` |
 |--------|---------------|-----------------------|
-| T09 | colisiones forzadas: se recuperan todas las claves del mismo cubo | `T09ColisionesForzadas` |
-| T10 | Bloom: cero falsos negativos en las claves insertadas | `T10BloomPositivosReales` |
-| T11 | ranking de empate: igual que `sorted`, empates A-Z | `T11RankingDeEmpate` |
-| T17 | diagnóstico M, V, alfa; el rehash no pierde claves | `T17DiagnosticoYRehash` |
-| T18 | parámetros n, m, k y tasa empírica con semilla y muestra | `T18ParametrosYTasaBloom` |
-| T19 | ranking completo = oráculo; top_k > V devuelve todos; k <= 0 se rechaza | `T19RankingCompletoYLimites` |
-| T21 | `bloom_hash` coincide con la hash exacta | `T21BloomIntegradoConHash` |
+| T12 | gato/pato = 1, abc/abc = 0, abc/ab = 1; tabla, simetría y reconstrucción | `T12DistanciasConocidas` |
+| T13 | «pythom» sugiere «python» a distancia 1 | `T13ConsultaPythom` |
+| T20 | solo distancia <= max_dist; orden (distancia, término); empates; la consulta exacta no altera los IDs | `T20SugerenciasLimiteYEmpate` |
+| T22 | las mediciones registran semilla, familias A y B, D, P, V, J, repeticiones, unidades y entorno; se detienen si las salidas difieren | `T22ReproducibilidadDeMediciones`, `T22SeDetieneSiLasSalidasDifieren` |
 
-Regresión de E1: las pruebas de E1 siguen pasando. Cambios registrados como
-delta en `test_engine_search.py`: T02 y T05 comparan también los modos hash y
-`bloom_hash`; en T16 el adaptador ya no espera `NotImplementedError` en
-`bloom_hash` ni en `ranking`.
+Regresión: las pruebas de E1 y E2 siguen pasando. Cambio registrado como
+delta en `test_engine_search.py`: en T16 el adaptador ya no espera
+`NotImplementedError` en `sugerir`, sino `[("python", 1)]` para «pythom».
+`pruebas/matriz_pruebas.py` corre un ejemplo de cada prueba T01 a T22 y
+guarda lo esperado, lo obtenido y el estado en `evidencias/matriz_T01_T22.csv`.
 
-## Decisiones de E2
+## Decisiones de E3
 
-- Función hash propia FNV-1a de 64 bits sobre los bytes UTF-8 (no se usa
-  `hash()` de Python, que cambia entre ejecuciones, ni `dict` en la tabla
-  evaluada). Factor de carga máximo 0.75; al superarlo M se duplica.
-- Bloom: `m = ceil(-n ln p0 / (ln 2)^2)`, `k = round((m/n) ln 2)`; las k
-  posiciones salen de SHA-256 de (i en 4 bytes + palabra). No tiene borrado.
-  Un `False` del Bloom responde ausente; un `True` siempre se verifica en la
-  tabla hash, que es la autoridad.
-- Counting Sort: la entrada es el recorrido in-order del AVL (orden A-Z), la
-  clave es `Fmax - frecuencia` y el último ciclo recorre al revés para ser
-  estable. `sorted` solo se usa como oráculo de las pruebas.
-- `top_k` debe ser un entero positivo (0, negativos, decimales, texto y
-  booleanos se rechazan); si excede V se devuelven todos los términos.
-- Los corpus de medición no se entregan: los fabrica `generador_corpus.py`
-  con semilla (la misma semilla da el mismo CSV).
+- Recurrencia de Levenshtein: `dp[i][0] = i`, `dp[0][j] = j` y
+  `dp[i][j] = min(borrar, insertar, igualar o sustituir)` con costo 0 si las
+  letras son iguales y 1 si no. Se guarda la tabla completa (Θ(m·n) tiempo y
+  espacio) para poder reconstruir las operaciones.
+- Poda de `sugerir`: la distancia nunca es menor que la diferencia de
+  longitudes, así que se descartan sin calcular los términos cuya longitud
+  difiere de la consulta en más de `max_dist`. No cambia el resultado (hay
+  prueba contra la búsqueda sin poda y contra un oráculo recursivo).
+- Orden de las sugerencias: `(distancia, término)`; los empates quedan en
+  orden alfabético. La distancia 0 aparece si la palabra existe.
+- `busqueda_con_sugerencia` busca primero la palabra exacta. Si existe,
+  devuelve `(IDs, [])`; si no existe, devuelve `([], sugerencias)`. La lista
+  exacta nunca se altera. Usa la misma normalización y validación de palabra
+  única que la búsqueda exacta, y lee todo de un solo estado del corpus.
+- `max_dist` debe ser un entero mayor o igual a 0 (no se acepta bool, decimal
+  ni texto).
+- Benchmark de E3: cada caso tiene 1 corrida de calentamiento y 7
+  repeticiones, con mediana e IQR; el entorno va en cada fila del CSV. Las
+  sugerencias, el ranking y la materialización de posteos se miden aparte.
+  `T(Q) = B + Q·t` se estima con B y t medidos; los valores para Q grande son
+  estimaciones, no mediciones, y se compara contra una corrida real con
+  Q = 1000.
 
 ## Alcance de E1 (núcleo que sigue vigente)
 
