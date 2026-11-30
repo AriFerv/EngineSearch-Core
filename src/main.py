@@ -1,10 +1,11 @@
-"""Consola de EngineSearch-Core (E1 y E2).
+"""Consola de EngineSearch-Core (E1, E2 y E3).
 
 Uso, desde la carpeta raíz del proyecto:
     python -m src.main                 consola interactiva (corpus de ref.)
     python -m src.main ruta.csv        consola con otro corpus
     python -m src.main --demo          demostración mínima de E1
     python -m src.main --demo-e2       demostración mínima de E2
+    python -m src.main --demo-e3       demostración mínima de E3
 """
 
 import sys
@@ -14,11 +15,13 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from src.bloom import generar_ausentes
     from src.indice import validar_consulta
+    from src.levenshtein import construir_tabla, reconstruir
     from src.motor import ETAPA_FALSO_POSITIVO, MotorBusqueda
     from src.tabla_hash import TablaHash
 else:
     from .bloom import generar_ausentes
     from .indice import validar_consulta
+    from .levenshtein import construir_tabla, reconstruir
     from .motor import ETAPA_FALSO_POSITIVO, MotorBusqueda
     from .tabla_hash import TablaHash
 
@@ -29,6 +32,7 @@ RUTA_INVALIDA = RAIZ / "datos" / "invalidos" / "ids_duplicados.csv"
 AYUDA = """Comandos:
   cargar <ruta.csv>   carga un corpus (si falla, se conserva el anterior)
   buscar <palabra>    busca con lineal, AVL, hash y Bloom+hash y los compara
+  sugerir <palabra> [d]  términos a distancia de edición <= d (d=2)
   ranking [k]         los k términos más frecuentes (Counting Sort; k=10)
   resumen             documentos, términos y altura del AVL
   avl                 muestra la raíz y los primeros términos en orden
@@ -36,6 +40,7 @@ AYUDA = """Comandos:
   bloom               parámetros del filtro Bloom (n, m, k, bits en 1)
   demo                ejecuta la demostración mínima de E1
   demo2               ejecuta la demostración mínima de E2
+  demo3               ejecuta la demostración mínima de E3
   ayuda               muestra este texto
   salir               termina el programa"""
 
@@ -89,6 +94,12 @@ def buscar(motor, texto):
     print(f"  Camino en el AVL: {' -> '.join(camino)}")
     if not ids_avl:
         print("  La palabra no está en el corpus: lista vacía (no es error).")
+        sugerencias = motor.sugerir(texto)
+        if sugerencias:
+            print("  ¿Quiso decir?  " + ", ".join(
+                f"{t} (distancia {d})" for t, d in sugerencias))
+        else:
+            print("  Sin sugerencias a distancia <= 2.")
     if ids_lineal == ids_avl == ids_hash == ids_bloom:
         print("  [OK] Los cuatro métodos devuelven la misma lista.")
     else:
@@ -113,6 +124,25 @@ def ranking(motor, texto):
     ok = motor.verificar_ranking()
     print("  [OK] Coincide con el oráculo sorted en todo el vocabulario."
           if ok else "  [FALLA] Counting Sort no coincide con sorted.")
+
+
+def sugerir(motor, texto):
+    """Muestra las sugerencias; 'palabra' o 'palabra d' (d = distancia)."""
+    partes = texto.split()
+    max_dist = 2
+    if len(partes) == 2 and partes[1].isdigit():
+        texto, max_dist = partes[0], int(partes[1])
+    try:
+        lista = motor.sugerir(texto, max_dist)
+    except ValueError as exc:
+        print(f"[ERROR] {exc}")
+        return
+    print(f"Sugerencias para {texto!r} con distancia <= {max_dist} "
+          "(orden: distancia, término):")
+    if not lista:
+        print("  (ninguna)")
+    for termino, distancia in lista:
+        print(f"  {termino:<20} distancia {distancia}")
 
 
 def mostrar_hash(motor):
@@ -201,8 +231,40 @@ def demo_e2(motor):
     print(f"  Claves no encontradas: {perdidos}")
 
 
+def _imprimir_tabla(a, b):
+    dp = construir_tabla(a, b)
+    print("        " + "  ".join(f"{c:>2}" for c in " " + b))
+    for i, fila in enumerate(dp):
+        etiqueta = " " if i == 0 else a[i - 1]
+        print(f"    {etiqueta:>2}  " + "  ".join(f"{v:>2}" for v in fila))
+    return dp
+
+
+def demo_e3(motor):
+    """Demostración mínima pedida para E3 (Levenshtein y sugerencias)."""
+    print("=== DEMOSTRACIÓN E3 ===")
+    print("\n1) Distancia de Levenshtein: tabla de 'gato' contra 'pato'")
+    dp = _imprimir_tabla("gato", "pato")
+    print(f"  Distancia = dp[4][4] = {dp[4][4]}")
+    print("  Operaciones:", reconstruir("gato", "pato", dp))
+    print("\n2) Palabra ausente: la lista exacta sigue vacía y se sugiere")
+    cargar(motor, RUTA_REFERENCIA)
+    ids, sugerencias = motor.busqueda_con_sugerencia("pythom")
+    print(f"  'pythom' -> IDs exactos {ids}, sugerencias {sugerencias}")
+    print("\n3) Palabra existente: no se ofrecen alternativas")
+    ids, sugerencias = motor.busqueda_con_sugerencia("python")
+    print(f"  'python' -> IDs exactos {ids}, sugerencias {sugerencias}")
+    print("\n4) Empates: se ordena por (distancia, término)")
+    print(f"  sugerir('a', 2) -> {motor.sugerir('a', 2)}")
+    print("\n5) Límite: max_dist=0 solo acepta la palabra exacta")
+    print(f"  sugerir('pythom', 0) -> {motor.sugerir('pythom', 0)}")
+    print(f"  sugerir('python', 0) -> {motor.sugerir('python', 0)}")
+    print("\n6) Ninguna palabra del corpus está cerca")
+    print(f"  sugerir('zzzzzz') -> {motor.sugerir('zzzzzz')}")
+
+
 def repl(motor):
-    print("EngineSearch-Core E2. Escriba 'ayuda' para ver los comandos.")
+    print("EngineSearch-Core E3. Escriba 'ayuda' para ver los comandos.")
     while True:
         try:
             linea = input("engine> ").strip()
@@ -222,6 +284,8 @@ def repl(motor):
             cargar(motor, resto)
         elif comando == "buscar":
             buscar(motor, resto)
+        elif comando == "sugerir" and motor.cargado:
+            sugerir(motor, resto)
         elif comando == "ranking" and motor.cargado:
             ranking(motor, resto)
         elif comando == "hash" and motor.cargado:
@@ -236,7 +300,10 @@ def repl(motor):
             demo(motor)
         elif comando == "demo2":
             demo_e2(motor)
-        elif comando in ("resumen", "avl", "ranking", "hash", "bloom"):
+        elif comando == "demo3":
+            demo_e3(motor)
+        elif comando in ("resumen", "avl", "ranking", "hash", "bloom",
+                         "sugerir"):
             print("[ERROR] No hay ningún corpus cargado.")
         else:
             print(f"Comando desconocido: {comando!r}. Escriba 'ayuda'.")
@@ -260,6 +327,9 @@ def main(argv=None):
         return 0
     if "--demo-e2" in argv:
         demo_e2(motor)
+        return 0
+    if "--demo-e3" in argv:
+        demo_e3(motor)
         return 0
     rutas = [a for a in argv if not a.startswith("--")]
     cargar(motor, rutas[0] if rutas else RUTA_REFERENCIA)
